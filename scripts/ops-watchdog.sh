@@ -35,7 +35,8 @@ probe_target() {
       PROBE_ERROR=''
     else
       PROBE_SUCCESS=false
-      PROBE_ERROR="simulated ${id,,} failure"
+      local error_variable="OPS_TEST_${id}_ERROR"
+      PROBE_ERROR="${!error_variable:-simulated ${id,,} failure}"
     fi
     return
   fi
@@ -59,7 +60,7 @@ send_notification() {
   local title='线上入口故障'
   local status='故障'
   if [[ "$action" == 'RESOLVED' ]]; then title='服务已恢复'; status='正常'; fi
-  local content="## ${title}\n\n> **服务**: ${name}\n> **地址**: \`${url}\`\n> **状态**: ${status}\n> **详情**: ${detail}"
+  local content="## ${title}\n\n> **监控节点**: ${node_name}\n> **服务**: ${name}\n> **地址**: \`${url}\`\n> **状态**: ${status}\n> **详情**: ${detail}"
   local body="{\"msgtype\":\"markdown\",\"markdown\":{\"content\":\"$(json_escape "$content")\"}}"
   if $dry_run; then
     printf 'OPS_WATCHDOG_DRY_RUN %s\n' "$body"
@@ -76,11 +77,15 @@ send_notification() {
 
 health_url=$(setting OPS_DISYS_HEALTH_URL 'http://127.0.0.1:6789/health')
 frontend_url=$(setting OPS_FRONTEND_URL 'http://127.0.0.1:3000/')
+node_name=$(setting OPS_NODE_NAME "$(hostname)")
+disys_name=$(setting OPS_DISYS_NAME 'DISys 后端')
+frontend_name=$(setting OPS_FRONTEND_NAME '前端公网入口')
 webhook=$(setting OPS_WECHAT_WEBHOOK '')
 state_file=$(setting OPS_STATE_FILE "${TMPDIR:-/tmp}/dronecloud-ops-watchdog.state")
 failure_threshold=$(setting OPS_FAILURE_THRESHOLD '2')
 recovery_threshold=$(setting OPS_RECOVERY_THRESHOLD '2')
-dedup_seconds=$(setting OPS_DEDUP_SECONDS '600')
+reminder_seconds=$(setting OPS_REMINDER_SECONDS "$(setting OPS_DEDUP_SECONDS '86400')")
+reminder_enabled=false; is_true "$(setting OPS_REMINDER_ENABLED 'false')" && reminder_enabled=true
 timeout_seconds=$(setting OPS_TIMEOUT_SECONDS '5')
 dry_run=false; is_true "$(setting OPS_DRY_RUN 'false')" && dry_run=true
 test_mode=false; is_true "$(setting OPS_TEST_MODE 'false')" && test_mode=true
@@ -100,7 +105,7 @@ if [[ -f "$state_file" ]]; then
 fi
 
 now=$(date +%s)
-for target in "DISYS|DISys 后端|$health_url" "FRONTEND|前端公网入口|$frontend_url"; do
+for target in "DISYS|$disys_name|$health_url" "FRONTEND|$frontend_name|$frontend_url"; do
   IFS='|' read -r id name url <<< "$target"
   statuses[$id]="${statuses[$id]:-UNKNOWN}"
   failures[$id]="${failures[$id]:-0}"
@@ -131,9 +136,9 @@ for target in "DISYS|DISys 后端|$health_url" "FRONTEND|前端公网入口|$fro
       statuses[$id]='DOWN'
       if [[ "$previous_status" != 'DOWN' ]]; then
         action='OPENED'
-      elif [[ "${fingerprints[$id]}" != "$current_fingerprint" ]]; then
+      elif $reminder_enabled && [[ "${fingerprints[$id]}" != "$current_fingerprint" ]]; then
         action='UPDATED'
-      elif (( now - notified_at[$id] >= dedup_seconds )); then
+      elif $reminder_enabled && (( now - notified_at[$id] >= reminder_seconds )); then
         action='REMINDER'
       fi
       fingerprints[$id]="$current_fingerprint"

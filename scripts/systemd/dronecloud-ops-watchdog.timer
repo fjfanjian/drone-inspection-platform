@@ -1,0 +1,12 @@
+[Unit]
+Description=Run DroneCloud cross-node availability watchdog every 30 seconds
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+Persistent=true
+Unit=dronecloud-ops-watchdog.service
+
+[Install]
+WantedBy=timers.target

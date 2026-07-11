@@ -60,7 +60,8 @@ function Invoke-Probe([pscustomobject]$Target, [int]$TimeoutSeconds, [bool]$Test
         if ($override -eq 'success') {
             return [pscustomobject]@{ Success = $true; Error = '' }
         }
-        return [pscustomobject]@{ Success = $false; Error = "simulated $($Target.Id) failure" }
+        $errorDetail = Get-Setting "OPS_TEST_$($Target.Id.ToUpperInvariant())_ERROR" "simulated $($Target.Id) failure"
+        return [pscustomobject]@{ Success = $false; Error = $errorDetail }
     }
     try {
         $response = Invoke-WebRequest -Uri $Target.Url -UseBasicParsing -TimeoutSec $TimeoutSeconds
@@ -81,7 +82,7 @@ function Send-Notification(
     $resolved = $Action -eq 'RESOLVED'
     $title = $(if ($resolved) { '服务已恢复' } else { '线上入口故障' })
     $status = $(if ($resolved) { '正常' } else { '故障' })
-    $content = "## $title`n`n> **服务**: $($Target.Name)`n> **地址**: ``$($Target.Url)```n> **状态**: $status`n> **详情**: $Detail"
+    $content = "## $title`n`n> **监控节点**: $nodeName`n> **服务**: $($Target.Name)`n> **地址**: ``$($Target.Url)```n> **状态**: $status`n> **详情**: $Detail"
     $body = @{ msgtype = 'markdown'; markdown = @{ content = $content } } | ConvertTo-Json -Depth 4 -Compress
     if ($DryRun) {
         return $true
@@ -101,11 +102,15 @@ function Send-Notification(
 
 $healthUrl = Get-Setting 'OPS_DISYS_HEALTH_URL' 'http://127.0.0.1:6789/health'
 $frontendUrl = Get-Setting 'OPS_FRONTEND_URL' 'http://127.0.0.1:3000/'
+$nodeName = Get-Setting 'OPS_NODE_NAME' $env:COMPUTERNAME
+$disysName = Get-Setting 'OPS_DISYS_NAME' 'DISys 后端'
+$frontendName = Get-Setting 'OPS_FRONTEND_NAME' '前端公网入口'
 $webhook = Get-Setting 'OPS_WECHAT_WEBHOOK' ''
 $stateFile = Get-Setting 'OPS_STATE_FILE' (Join-Path $env:TEMP 'dronecloud-ops-watchdog.state')
 $failureThreshold = [Math]::Max(1, [int](Get-Setting 'OPS_FAILURE_THRESHOLD' '2'))
 $recoveryThreshold = [Math]::Max(1, [int](Get-Setting 'OPS_RECOVERY_THRESHOLD' '2'))
-$dedupSeconds = [Math]::Max(0, [int](Get-Setting 'OPS_DEDUP_SECONDS' '600'))
+$reminderSeconds = [Math]::Max(0, [int](Get-Setting 'OPS_REMINDER_SECONDS' (Get-Setting 'OPS_DEDUP_SECONDS' '86400')))
+$reminderEnabled = Convert-ToBool (Get-Setting 'OPS_REMINDER_ENABLED' 'false')
 $timeoutSeconds = [Math]::Max(1, [int](Get-Setting 'OPS_TIMEOUT_SECONDS' '5'))
 $dryRun = Convert-ToBool (Get-Setting 'OPS_DRY_RUN' 'false')
 $testMode = Convert-ToBool (Get-Setting 'OPS_TEST_MODE' 'false')
@@ -113,8 +118,8 @@ $noFailureExit = Convert-ToBool (Get-Setting 'OPS_NO_FAILURE_EXIT' 'false')
 if ($testMode -and -not $dryRun) { throw 'OPS_TEST_MODE requires OPS_DRY_RUN=true' }
 
 $targets = @(
-    [pscustomobject]@{ Id = 'DISYS'; Name = 'DISys 后端'; Url = $healthUrl },
-    [pscustomobject]@{ Id = 'FRONTEND'; Name = '前端公网入口'; Url = $frontendUrl }
+    [pscustomobject]@{ Id = 'DISYS'; Name = $disysName; Url = $healthUrl },
+    [pscustomobject]@{ Id = 'FRONTEND'; Name = $frontendName; Url = $frontendUrl }
 )
 $state = Read-State $stateFile
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
@@ -148,9 +153,9 @@ foreach ($target in $targets) {
             $current.Status = 'DOWN'
             if ($previousStatus -ne 'DOWN') {
                 $action = 'OPENED'
-            } elseif ($current.Fingerprint -ne $fingerprint) {
+            } elseif ($reminderEnabled -and $current.Fingerprint -ne $fingerprint) {
                 $action = 'UPDATED'
-            } elseif (($now - $current.LastNotifiedAt) -ge $dedupSeconds) {
+            } elseif ($reminderEnabled -and ($now - $current.LastNotifiedAt) -ge $reminderSeconds) {
                 $action = 'REMINDER'
             }
             $current.Fingerprint = $fingerprint
@@ -161,7 +166,7 @@ foreach ($target in $targets) {
     }
 
     if ($action -ne 'NONE') {
-        if ($dryRun) { Write-Output "OPS_WATCHDOG_DRY_RUN $action $($target.Id)" }
+        if ($dryRun) { Write-Output "OPS_WATCHDOG_DRY_RUN $action $($target.Id) $nodeName $($target.Name)" }
         if (Send-Notification $webhook $target $action $detail $dryRun) {
             $current.LastNotifiedAt = $now
         }

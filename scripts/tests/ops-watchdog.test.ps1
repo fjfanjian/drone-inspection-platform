@@ -23,17 +23,27 @@ try {
     $env:OPS_NO_FAILURE_EXIT = 'true'
     $env:OPS_FAILURE_THRESHOLD = '2'
     $env:OPS_RECOVERY_THRESHOLD = '2'
-    $env:OPS_DEDUP_SECONDS = '600'
+    $env:OPS_REMINDER_ENABLED = 'false'
+    $env:OPS_NODE_NAME = '测试监控节点'
 
     $firstFailure = Invoke-TestRun 'fail' 'success'
     if ($firstFailure.Contains('OPS_WATCHDOG_DRY_RUN')) { throw 'First failure must not notify' }
     $secondFailure = Invoke-TestRun 'fail' 'success'
     Assert-Contains $secondFailure 'OPS_WATCHDOG_DRY_RUN'
+    Assert-Contains $secondFailure '测试监控节点'
     $downState = ((Get-Content -LiteralPath $stateFile | Where-Object { $_.StartsWith('DISYS|') }) -split '\|')
     Assert-Equals $downState[1] 'DOWN' 'status after failures'
     Assert-Equals $downState[2] '2' 'failure count'
     $duplicate = Invoke-TestRun 'fail' 'success'
     if ($duplicate.Contains('OPS_WATCHDOG_DRY_RUN')) { throw 'Duplicate failure must be suppressed' }
+    $env:OPS_TEST_DISYS_ERROR = 'changed failure detail'
+    $changed = Invoke-TestRun 'fail' 'success'
+    if ($changed.Contains('OPS_WATCHDOG_DRY_RUN')) { throw 'Changed failure must be suppressed while reminders are disabled' }
+    $env:OPS_REMINDER_ENABLED = 'true'
+    $env:OPS_REMINDER_SECONDS = '0'
+    $reminder = Invoke-TestRun 'fail' 'success'
+    Assert-Contains $reminder 'OPS_WATCHDOG_DRY_RUN'
+    $env:OPS_REMINDER_ENABLED = 'false'
     $firstRecovery = Invoke-TestRun 'success' 'success'
     if ($firstRecovery.Contains('OPS_WATCHDOG_DRY_RUN')) { throw 'First recovery must not notify' }
     $secondRecovery = Invoke-TestRun 'success' 'success'

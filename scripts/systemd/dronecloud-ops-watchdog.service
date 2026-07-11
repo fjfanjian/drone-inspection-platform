@@ -1,0 +1,15 @@
+[Unit]
+Description=DroneCloud cross-node availability watchdog
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/dronecloud/ops-watchdog.env
+ExecStart=/usr/bin/flock -n /run/dronecloud-ops-watchdog.lock /opt/dronecloud-ops-watchdog/ops-watchdog.sh
+SuccessExitStatus=1
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dronecloud-ops-watchdog /run

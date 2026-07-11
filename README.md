@@ -49,6 +49,10 @@ README.md
 - 改动检测、告警、报告、任务、航线、权限、接口路由时，优先检查是否需要同步更新 `docs/business/`。
 - 每次形成稳定联调结果后，在 `docs/versions/联调版本清单.md` 记录三仓库对应 commit。
 
+## 双机可用性监控
+
+`scripts/ops-watchdog.sh` 与 `scripts/ops-watchdog.ps1` 用于后端进程之外的入口探测。生产一号机和二号机应通过 Tailscale 地址与公网端口交叉监测对端，默认只发送一次故障通知和一次恢复通知。Linux 使用 `scripts/install-ops-watchdog.sh` 安装 systemd timer，敏感 webhook 仅保存在服务器 `/etc/dronecloud/ops-watchdog.env`。
+
 ## 平台范围内的主要仓库
 
 - `DISys`：Spring Boot 后端，负责业务主数据、权限、设备管理、媒体与告警持久化
