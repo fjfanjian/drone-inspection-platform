@@ -7,6 +7,13 @@ $ErrorActionPreference = "Stop"
 $RootDir = Resolve-Path (Join-Path $PSScriptRoot "..")
 $ReportDir = Join-Path $RootDir "logs/quality-gate"
 
+function Assert-NativeCommandSucceeded {
+    param([Parameter(Mandatory = $true)][string]$Name)
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Name failed with exit code $LASTEXITCODE"
+    }
+}
+
 function Invoke-InDirectory {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
@@ -25,6 +32,7 @@ function Invoke-InDirectory {
 function Invoke-BackendGate {
     Invoke-InDirectory (Join-Path $RootDir "DISys/source/backend_service") {
         mvn test -pl sample -am
+        Assert-NativeCommandSucceeded "Backend Maven tests"
     }
 }
 
@@ -36,19 +44,25 @@ function Invoke-FrontendGate {
 
     Invoke-InDirectory (Join-Path $RootDir "DroneCloudSystem-web") {
         npm ci
+        Assert-NativeCommandSucceeded "Frontend npm ci"
         if ($Mode -eq "release") {
             npm run quality:release
+            Assert-NativeCommandSucceeded "Frontend release quality gate"
         }
         else {
             npm run quality:pr
+            Assert-NativeCommandSucceeded "Frontend PR quality gate"
         }
     }
 }
 
 function Invoke-DetectionGate {
     Invoke-InDirectory (Join-Path $RootDir "DroneCloudSystem_detection-server") {
-        python -m pip install -r requirements.txt
-        python -m pytest tests -q -m "not gpu and not external"
+        $pythonCommand = if ($env:DETECTION_PYTHON) { $env:DETECTION_PYTHON } else { "python" }
+        & $pythonCommand -m pip install -r requirements.txt
+        Assert-NativeCommandSucceeded "Detection dependency installation"
+        & $pythonCommand -m pytest tests -q -m "not gpu and not external"
+        Assert-NativeCommandSucceeded "Detection pytest"
     }
 }
 
@@ -60,11 +74,14 @@ function Invoke-SimulatorGate {
 
     Invoke-InDirectory (Join-Path $RootDir "DroneCloudSystem_virtual-dock-simulator") {
         npm ci
+        Assert-NativeCommandSucceeded "Simulator npm ci"
         if ($Mode -eq "release") {
             npm run quality:release
+            Assert-NativeCommandSucceeded "Simulator release quality gate"
         }
         else {
             npm run quality:pr
+            Assert-NativeCommandSucceeded "Simulator PR quality gate"
         }
     }
 }
@@ -94,6 +111,7 @@ function Write-ReleaseReport {
     $commit = "unknown"
     try {
         $commit = (git -C $RootDir rev-parse --short HEAD).Trim()
+        Assert-NativeCommandSucceeded "Git commit lookup"
     }
     catch {
         $commit = "unknown"
