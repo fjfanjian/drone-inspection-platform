@@ -137,16 +137,68 @@ python main.py                 # HTTP :8000 + WS :8001
 | 前端 MissionPlanning.vue 6263行 / DetectionDisplay.vue 5278行 | 组件过大                           | web/src/views/                   |
 | DISys manage 模块 9037行 / 162文件                            | 最大模块                           | DISys source                     |
 
-## 文档门禁（Conventional Commits + 文档同步）
+## Git 提交规范（Conventional Commits + 文档门禁）
 
-三个仓库均启用文档门禁。改动影响 API/部署/配置时，必须同步更新：
+三个仓库均遵循以下提交规范。提交前必须以 Git 检查为依据分析已暂存和未暂存改动，不得仅凭文件名猜测变更内容。
 
-- `README.md`
-- `docs/openapi.yaml`
-- `docs/开发交接指南.md`（如有）
-- `CHANGELOG.md`
+### 提交前检查
 
-DISys 的 CI (`.github/workflows/check-docs.yml`) + 本地 pre-commit hook 会检查。
+- 使用 `git rev-parse --is-inside-work-tree` 确认当前目录属于目标仓库，并检查当前分支与 HEAD 状态。
+- 使用 `git status --porcelain`、`git diff`、`git diff --cached` 和 `git diff --stat` 核对改动范围；处于 merge/rebase 冲突或 detached HEAD 状态时，必须先处理或明确确认风险。
+- 默认仅提交已暂存内容。需要纳入全部改动时才执行 `git add -A`；误暂存使用 `git restore --staged <paths>` 撤回，不得修改工作区内容。
+- 提交前检查最近提交主题（如 `git log -n 50 --pretty=%s`），沿用仓库主要提交语言；无法判断时使用仓库主要语言或英文。
+- 默认运行 `pre-commit`、`commit-msg` 等本地 Git 钩子。只有用户明确要求或已确认风险时才可使用 `--no-verify`，不得为绕过失败而擅自跳过钩子。
+
+### 原子提交与拆分
+
+- 一次提交只处理一个可独立理解、审阅和回滚的关注点。
+- 互不相关的功能或模块、不同改动类型（如 `feat`、`fix`、`refactor`）、源代码与独立文档/测试/配置改动应拆分提交。
+- diff 规模过大（参考阈值：超过 300 行）或跨多个顶级目录时，必须评估并优先拆分；拆分时按明确 pathspec 分组暂存。
+- 每个拆分后的提交都应保持逻辑完整，并尽可能通过对应测试或检查。
+
+### 提交信息格式
+
+- 遵循 Conventional Commits：`<type>(<scope>)?: <subject>`；破坏性变更可使用 `<type>(<scope>)!: <subject>`。
+- 常用 `type`：`feat`、`fix`、`docs`、`refactor`、`test`、`chore`、`perf`、`style`、`ci`、`revert`。
+- `scope` 应简短并对应模块或领域，如 `ui`、`api`、`auth`、`media`、`detection`；无必要时省略。
+- `subject` 使用祈使语气，准确描述结果，首行不超过 72 个字符。
+- Emoji 默认不使用；仅在明确要求时添加，并放在提交头最前方。
+- 需要正文时，在 subject 后空一行，以 `-` 开头列出不超过 3 项的动词开头祈使句，说明动机、实现要点或影响范围；禁止使用 `Feature: description`、`Impl: content` 等冒号分隔式正文。
+- 脚注与正文之间空一行。破坏性变更必须包含 `BREAKING CHANGE: <description>`；其他脚注使用 Git trailer 格式，如 `Closes #123`、`Refs: #456`、`Reviewed-by: Name`。
+- 使用 DCO 时添加 `Signed-off-by`；修补上次提交时使用 `--amend`，不得借此混入无关改动。
+
+示例：
+
+```text
+feat(auth): add OAuth2 login flow
+
+- implement third-party login entry points
+- add authorization callback handling
+- improve login state persistence
+
+Closes #42
+```
+
+### 文档与 CHANGELOG 门禁
+
+生成最终提交信息或执行提交前，必须根据完整 diff 评估并同步以下文件（各子仓库存在时）：
+
+- `README.md`：安装方式、运行命令、目录结构、功能概览或对外使用方式发生变化时更新。
+- `docs/开发交接指南.md`：部署流程、环境变量、系统架构、联调/排障流程、脚本用法或开发约束发生变化时更新。
+- `docs/openapi.yaml`：接口路径、参数、响应、鉴权、错误码、回调、WebSocket 契约或示例发生变化时更新。
+- `CHANGELOG.md`：所有用户、研发、测试、运维或集成方可感知的变更都记录到 `## [Unreleased]`；不存在时按 Keep a Changelog 风格创建。
+
+具体规则：
+
+- 功能新增或调整至少检查 `README.md` 与 `CHANGELOG.md`。
+- API 契约变化必须更新 `docs/openapi.yaml`，并按影响同步 `README.md` 与 `docs/开发交接指南.md`。
+- 部署、配置、环境变量或脚本变化必须更新 `docs/开发交接指南.md`，必要时同步 `README.md`。
+- 纯内部重构无外部行为变化时可不更新 README/OpenAPI；若影响维护、排障或交接，仍需更新交接指南。
+- 纯文档改动若补齐了历史遗漏，也应更新 `CHANGELOG.md`；纯错别字或格式修复可不记录。
+- `CHANGELOG.md` 顶部保留 `## [Unreleased]`，优先使用 `Added`、`Changed`、`Fixed`、`Removed`、`Security` 分类；条目描述可感知结果与影响，不伪造版本号或发布日期。
+- 无法判断文档是否需要更新时，默认按“需要更新”处理。发现应更新却未更新的文档时必须暂停提交，列出缺失项与原因，先补齐再继续。
+
+DISys 的 CI（`.github/workflows/check-docs.yml`）与本地 pre-commit hook 会检查相关文档门禁。
 
 ## 详细文档索引
 
