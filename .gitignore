@@ -28,6 +28,16 @@
 *.bak
 *.swp
 *~
+__pycache__/
+*.py[cod]
+
+# ===== 视频分析中间产物 =====
+/analysis_artifacts/**/frames/
+/analysis_artifacts/**/transcripts/
+/analysis_artifacts/**/*.py
+
+# ===== 本地迁移/交付压缩包 =====
+/无人机智慧巡检平台-最小开发环境-*.zip
 
 # ===== 媒体文件（设计稿/截图不入库，设计原型放 design-prototypes/）=====
 *.mp4
