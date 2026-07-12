@@ -16,6 +16,10 @@
 
 - `docs/business/`：业务总览、业务流程、业务词汇表、跨服务链路
 - `docs/versions/`：联调版本清单、发布对应的三仓库 commit 记录
+- `YOLO工程化与大小模型协同闭环方案.md`：YOLO、VLM、数据集、训练与前端工作台的分阶段实施方案
+- `analysis_artifacts/video_collab_analysis/视频分析与项目借鉴方案.md`：大小模型协同视频的证据分析与架构借鉴依据
+
+`analysis_artifacts/` 只提交最终分析结论；抽帧图片、完整转写、临时分析脚本和 Python 缓存保留在本地，不进入 Git。
 
 仓库级文档留在各自子仓库内，解决单仓库实现问题。
 
@@ -40,6 +44,10 @@ docs/
 CHANGELOG.md
 ARCHITECTURE.md
 README.md
+YOLO工程化与大小模型协同闭环方案.md
+analysis_artifacts/
+  video_collab_analysis/
+    视频分析与项目借鉴方案.md
 ```
 
 ## 维护规则
