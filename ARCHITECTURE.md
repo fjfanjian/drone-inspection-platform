@@ -3,6 +3,8 @@
 > 架构师视角三阶段分析：P1 全局拓扑 · P2 关键路径 · P3 设计决策
 >
 > 生成时间：2026-06-08 · 基于 DISys / DroneCloudSystem-web / DroneCloudSystem_detection-server 三个仓库
+>
+> 2026-07-13 增量说明：本文主体保留平台原始架构基线；大小模型协同 P0～P5 的当前拓扑、关键路径、设计决策与生产验收边界以 [`docs/qa/AI-CLOSED-LOOP-COMPLETION-AUDIT.md`](docs/qa/AI-CLOSED-LOOP-COMPLETION-AUDIT.md) 为准。
 
 ---
 

@@ -14,6 +14,24 @@ Windows:
 .\scripts\quality-gate.ps1 release
 ```
 
+Release 门禁失败关闭，执行前必须同时配置：
+
+```powershell
+$env:RUN_FRONTEND_E2E = "true"
+$env:CLOSED_LOOP_ACCEPTANCE_MANIFEST = "C:\acceptance\manifest.json"
+$env:CLOSED_LOOP_ACCEPTANCE_OUTPUT_DIR = "logs\closed-loop-acceptance" # 可选
+```
+
+门禁会连续执行两次前端 P0/P1 E2E；任一轮失败或全部跳过均不会生成发布通过报告。随后自动运行 P0～P5 实机验收器，只有验收器退出码为 `0` 才写入 `release-test-report.*`。因此不能先运行无证据的 Release 再把报告人工解释为通过。
+
+涉及大小模型协同 P0～P5 的生产候选还必须使用真实环境证据执行：
+
+```powershell
+python scripts/run-closed-loop-acceptance.py --manifest C:\acceptance\manifest.json --output-dir logs\closed-loop-acceptance
+```
+
+Release 门禁会自动执行该命令；单独执行仅用于预检。只有退出码 `0` 才能放行，`FAILED` 和 `INCOMPLETE` 都是发布阻断。证据字段和操作流程见 [大小模型协同闭环实机验收](./CLOSED-LOOP-ACCEPTANCE.md)。
+
 ## P0 阻断场景
 
 | 编号 | 场景 | 责任仓库 |
@@ -34,6 +52,7 @@ Windows:
 - 未关闭 P0/P1 缺陷：0。
 - 同一发布候选 E2E 至少连续 2 次通过。
 - 生产发布必须产出 `logs/quality-gate/release-test-report.md` 和 `logs/quality-gate/release-test-report.json`。
+- 大小模型协同候选必须额外归档 `closed-loop-acceptance-report.md`、`closed-loop-acceptance-report.json` 及其 SHA-256 锁定的原始证据包。
 
 ## 手动豁免
 
