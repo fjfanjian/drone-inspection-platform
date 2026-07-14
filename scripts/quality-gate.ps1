@@ -6,6 +6,12 @@ param(
 $ErrorActionPreference = "Stop"
 $RootDir = Resolve-Path (Join-Path $PSScriptRoot "..")
 $ReportDir = Join-Path $RootDir "logs/quality-gate"
+$ClosedLoopReportDir = if ($env:CLOSED_LOOP_ACCEPTANCE_OUTPUT_DIR) {
+    $env:CLOSED_LOOP_ACCEPTANCE_OUTPUT_DIR
+} else {
+    Join-Path $RootDir "logs/closed-loop-acceptance"
+}
+$script:ClosedLoopManifest = $null
 
 function Assert-NativeCommandSucceeded {
     param([Parameter(Mandatory = $true)][string]$Name)
@@ -45,15 +51,36 @@ function Invoke-FrontendGate {
     Invoke-InDirectory (Join-Path $RootDir "DroneCloudSystem-web") {
         npm ci
         Assert-NativeCommandSucceeded "Frontend npm ci"
+        npm run quality:pr
+        Assert-NativeCommandSucceeded "Frontend PR quality gate"
         if ($Mode -eq "release") {
-            npm run quality:release
-            Assert-NativeCommandSucceeded "Frontend release quality gate"
-        }
-        else {
-            npm run quality:pr
-            Assert-NativeCommandSucceeded "Frontend PR quality gate"
+            npm run test:e2e
+            Assert-NativeCommandSucceeded "Frontend release E2E run 1"
+            npm run test:e2e
+            Assert-NativeCommandSucceeded "Frontend release E2E run 2"
         }
     }
+}
+
+function Assert-ReleaseInputs {
+    if ($env:RUN_FRONTEND_E2E -ne "true") {
+        throw "Release gate requires RUN_FRONTEND_E2E=true; skipped P0/P1 E2E is not releasable"
+    }
+    if ([string]::IsNullOrWhiteSpace($env:CLOSED_LOOP_ACCEPTANCE_MANIFEST)) {
+        throw "Release gate requires CLOSED_LOOP_ACCEPTANCE_MANIFEST pointing to real P0-P5 evidence"
+    }
+    if (-not (Test-Path -LiteralPath $env:CLOSED_LOOP_ACCEPTANCE_MANIFEST -PathType Leaf)) {
+        throw "Closed-loop acceptance manifest does not exist: $($env:CLOSED_LOOP_ACCEPTANCE_MANIFEST)"
+    }
+    $script:ClosedLoopManifest = (Resolve-Path -LiteralPath $env:CLOSED_LOOP_ACCEPTANCE_MANIFEST).Path
+}
+
+function Invoke-ClosedLoopAcceptance {
+    $pythonCommand = if ($env:ACCEPTANCE_PYTHON) { $env:ACCEPTANCE_PYTHON } else { "python" }
+    & $pythonCommand (Join-Path $RootDir "scripts/run-closed-loop-acceptance.py") `
+        --manifest $script:ClosedLoopManifest `
+        --output-dir $ClosedLoopReportDir
+    Assert-NativeCommandSucceeded "P0-P5 closed-loop production acceptance"
 }
 
 function Invoke-DetectionGate {
@@ -92,7 +119,10 @@ function Invoke-IntegrationGate {
         "DroneCloudSystem-web/package.json",
         "DroneCloudSystem_detection-server/tests",
         "DroneCloudSystem_virtual-dock-simulator/package.json",
-        "docs/qa/RELEASE-GATE.md"
+        "docs/qa/RELEASE-GATE.md",
+        "scripts/run-closed-loop-acceptance.py",
+        "scripts/tests/test_closed_loop_acceptance.py",
+        "scripts/tests/test_ai_closed_loop_contracts.py"
     )
 
     foreach ($path in $requiredPaths) {
@@ -101,6 +131,10 @@ function Invoke-IntegrationGate {
             throw "Missing required integration gate path: $path"
         }
     }
+
+    $pythonCommand = if ($env:ACCEPTANCE_PYTHON) { $env:ACCEPTANCE_PYTHON } else { "python" }
+    & $pythonCommand -m unittest discover -s (Join-Path $RootDir "scripts/tests") -p "test_*.py" -v
+    Assert-NativeCommandSucceeded "Closed-loop acceptance validator tests"
 
     Write-Host "Cross-repository contract preflight passed."
     Write-Host "Full Docker Compose smoke can be added once CI has service credentials and EMQX strategy."
@@ -125,8 +159,11 @@ function Write-ReleaseReport {
 - Generated at: $timestamp
 - Gate: scripts/quality-gate.ps1 release
 - Result: passed
-- P0 open defects: 0
-- P1 open defects: 0
+- Frontend E2E consecutive runs: 2
+- Closed-loop acceptance: passed
+- Closed-loop manifest: $script:ClosedLoopManifest
+- Closed-loop report directory: $ClosedLoopReportDir
+- Automated P0/P1 blockers: 0
 
 See docs/qa/RELEASE-GATE.md for the required release criteria.
 "@ | Set-Content -Path (Join-Path $ReportDir "release-test-report.md") -Encoding UTF8
@@ -137,10 +174,11 @@ See docs/qa/RELEASE-GATE.md for the required release criteria.
   "generatedAt": "$timestamp",
   "gate": "scripts/quality-gate.ps1 release",
   "result": "passed",
-  "openDefects": {
-    "P0": 0,
-    "P1": 0
-  }
+  "frontendE2eConsecutiveRuns": 2,
+  "closedLoopAcceptance": "passed",
+  "closedLoopManifest": "$($script:ClosedLoopManifest -replace '\\', '\\\\')",
+  "closedLoopReportDirectory": "$($ClosedLoopReportDir -replace '\\', '\\\\')",
+  "automatedBlockers": { "P0": 0, "P1": 0 }
 }
 "@ | Set-Content -Path (Join-Path $ReportDir "release-test-report.json") -Encoding UTF8
 }
@@ -153,11 +191,13 @@ function Invoke-PrGate {
 }
 
 function Invoke-ReleaseGate {
+    Assert-ReleaseInputs
     Invoke-BackendGate
     Invoke-FrontendGate -Mode release
     Invoke-DetectionGate
     Invoke-SimulatorGate -Mode release
     Invoke-IntegrationGate
+    Invoke-ClosedLoopAcceptance
     Write-ReleaseReport
 }
 

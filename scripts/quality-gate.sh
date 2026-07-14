@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET="${1:-pr}"
 REPORT_DIR="${ROOT_DIR}/logs/quality-gate"
+CLOSED_LOOP_REPORT_DIR="${CLOSED_LOOP_ACCEPTANCE_OUTPUT_DIR:-${ROOT_DIR}/logs/closed-loop-acceptance}"
+CLOSED_LOOP_MANIFEST=""
 
 usage() {
   cat <<'USAGE'
@@ -26,12 +28,37 @@ run_backend() {
 
 run_frontend() {
   local mode="${1:-pr}"
-  local script="quality:pr"
-  if [ "${mode}" = "release" ]; then
-    script="quality:release"
-  fi
+  (
+    cd "${ROOT_DIR}/DroneCloudSystem-web"
+    npm ci
+    npm run quality:pr
+    if [ "${mode}" = "release" ]; then
+      npm run test:e2e
+      npm run test:e2e
+    fi
+  )
+}
 
-  (cd "${ROOT_DIR}/DroneCloudSystem-web" && npm ci && npm run "${script}")
+assert_release_inputs() {
+  if [ "${RUN_FRONTEND_E2E:-}" != "true" ]; then
+    echo "Release gate requires RUN_FRONTEND_E2E=true; skipped P0/P1 E2E is not releasable" >&2
+    return 1
+  fi
+  if [ -z "${CLOSED_LOOP_ACCEPTANCE_MANIFEST:-}" ]; then
+    echo "Release gate requires CLOSED_LOOP_ACCEPTANCE_MANIFEST pointing to real P0-P5 evidence" >&2
+    return 1
+  fi
+  if [ ! -f "${CLOSED_LOOP_ACCEPTANCE_MANIFEST}" ]; then
+    echo "Closed-loop acceptance manifest does not exist: ${CLOSED_LOOP_ACCEPTANCE_MANIFEST}" >&2
+    return 1
+  fi
+  CLOSED_LOOP_MANIFEST="$(cd "$(dirname "${CLOSED_LOOP_ACCEPTANCE_MANIFEST}")" && pwd)/$(basename "${CLOSED_LOOP_ACCEPTANCE_MANIFEST}")"
+}
+
+run_closed_loop_acceptance() {
+  "${ACCEPTANCE_PYTHON:-python}" "${ROOT_DIR}/scripts/run-closed-loop-acceptance.py" \
+    --manifest "${CLOSED_LOOP_MANIFEST}" \
+    --output-dir "${CLOSED_LOOP_REPORT_DIR}"
 }
 
 run_detection() {
@@ -64,6 +91,9 @@ run_integration() {
     "DroneCloudSystem_detection-server/tests"
     "DroneCloudSystem_virtual-dock-simulator/package.json"
     "docs/qa/RELEASE-GATE.md"
+    "scripts/run-closed-loop-acceptance.py"
+    "scripts/tests/test_closed_loop_acceptance.py"
+    "scripts/tests/test_ai_closed_loop_contracts.py"
   )
 
   for path in "${required_paths[@]}"; do
@@ -76,6 +106,9 @@ run_integration() {
   if [ "${missing}" -ne 0 ]; then
     return 1
   fi
+
+  python -m unittest discover \
+    -s "${ROOT_DIR}/scripts/tests" -p "test_*.py" -v
 
   echo "Cross-repository contract preflight passed."
   echo "Full Docker Compose smoke can be added once CI has service credentials and EMQX strategy."
@@ -95,8 +128,11 @@ write_release_report() {
 - Generated at: ${timestamp}
 - Gate: scripts/quality-gate.sh release
 - Result: passed
-- P0 open defects: 0
-- P1 open defects: 0
+- Frontend E2E consecutive runs: 2
+- Closed-loop acceptance: passed
+- Closed-loop manifest: ${CLOSED_LOOP_MANIFEST}
+- Closed-loop report directory: ${CLOSED_LOOP_REPORT_DIR}
+- Automated P0/P1 blockers: 0
 
 See docs/qa/RELEASE-GATE.md for the required release criteria.
 REPORT
@@ -107,10 +143,11 @@ REPORT
   "generatedAt": "${timestamp}",
   "gate": "scripts/quality-gate.sh release",
   "result": "passed",
-  "openDefects": {
-    "P0": 0,
-    "P1": 0
-  }
+  "frontendE2eConsecutiveRuns": 2,
+  "closedLoopAcceptance": "passed",
+  "closedLoopManifest": "${CLOSED_LOOP_MANIFEST}",
+  "closedLoopReportDirectory": "${CLOSED_LOOP_REPORT_DIR}",
+  "automatedBlockers": { "P0": 0, "P1": 0 }
 }
 REPORT
 }
@@ -123,11 +160,13 @@ run_pr() {
 }
 
 run_release() {
+  assert_release_inputs
   run_backend
   run_frontend release
   run_detection
   run_simulator release
   run_integration
+  run_closed_loop_acceptance
   write_release_report
 }
 
