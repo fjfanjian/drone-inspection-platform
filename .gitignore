@@ -72,3 +72,5 @@ ehthumbs.db
 /test-open-design-integration.sh
 /pip-map-network.txt
 /gty3000.json
+/dataset_*/
+/dataset_*.zip
